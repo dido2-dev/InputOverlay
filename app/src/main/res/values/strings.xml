@@ -1,0 +1,3 @@
+<resources>
+    <string name="service_desc">Menampilkan tombol keyboard fisik yang ditekan sebagai overlay di layar. Tidak ada data yang disimpan atau dikirim.</string>
+</resources>
