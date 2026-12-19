@@ -4,12 +4,14 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -27,40 +29,77 @@ class InputAccessibilityService : AccessibilityService() {
 
     private class MouseView(context: Context) : View(context) {
         var leftDown = false
+            set(value) { field = value; invalidate() }
         var rightDown = false
+            set(value) { field = value; invalidate() }
+
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        private var bodyShader: Shader? = null
+        private var goldShader: Shader? = null
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            bodyShader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                Color.rgb(58, 44, 10), Color.rgb(14, 10, 2),
+                Shader.TileMode.CLAMP
+            )
+            goldShader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                Color.rgb(255, 232, 150), Color.rgb(190, 140, 20),
+                Shader.TileMode.CLAMP
+            )
+        }
 
         override fun onDraw(c: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
             val s = 2f * resources.displayMetrics.density
             val body = RectF(s, s, w - s, h - s)
-            val path = Path().apply {
-                addRoundRect(body, w / 2, w / 2, Path.Direction.CW)
-            }
-            val btnBottom = h * 0.42f
+            val top = (w - 2 * s) / 2f
+            val bot = top * 0.8f
+            val btnBottom = h * 0.40f
 
+            path.reset()
+            path.addRoundRect(
+                body,
+                floatArrayOf(top, top, top, top, bot, bot, bot, bot),
+                Path.Direction.CW
+            )
+
+            // bodi
             paint.style = Paint.Style.FILL
-            paint.color = Color.argb(190, 20, 20, 90)
+            paint.shader = bodyShader
             c.drawPath(path, paint)
+            paint.shader = null
 
             c.save()
             c.clipPath(path)
-            paint.color = Color.rgb(60, 90, 255)
+            // tombol kiri/kanan menyala emas saat ditekan
+            paint.color = Color.argb(230, 255, 200, 60)
             if (leftDown) c.drawRect(0f, 0f, w / 2, btnBottom, paint)
             if (rightDown) c.drawRect(w / 2, 0f, w, btnBottom, paint)
+            // kilau tipis di bagian atas
+            paint.color = Color.argb(28, 255, 255, 255)
+            c.drawRect(0f, 0f, w, btnBottom * 0.5f, paint)
             c.restore()
 
+            // garis emas
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = s
-            paint.color = Color.rgb(70, 110, 255)
+            paint.shader = goldShader
             c.drawPath(path, paint)
             c.drawLine(w / 2, s, w / 2, btnBottom, paint)
-            c.drawLine(s, btnBottom, w - s, btnBottom, paint)
+            c.drawLine(s * 1.5f, btnBottom, w - s * 1.5f, btnBottom, paint)
+
+            // roda scroll
+            paint.style = Paint.Style.FILL
             c.drawRoundRect(
-                RectF(w / 2 - s * 1.2f, h * 0.12f, w / 2 + s * 1.2f, h * 0.30f),
+                RectF(w / 2 - s * 0.9f, h * 0.10f, w / 2 + s * 0.9f, h * 0.27f),
                 s, s, paint
             )
+            paint.shader = null
         }
     }
 
@@ -103,11 +142,18 @@ class InputAccessibilityService : AccessibilityService() {
 
     private fun keyBackground(pressed: Boolean) = GradientDrawable().apply {
         setColor(
-            if (pressed) Color.rgb(60, 90, 255)
-            else Color.argb(190, 20, 20, 90)
+            if (pressed) Color.rgb(255, 200, 60)
+            else Color.argb(215, 22, 16, 4)
         )
-        setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.rgb(70, 110, 255))
+        setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.rgb(212, 175, 55))
         cornerRadius = 4 * density
+    }
+
+    private fun setKeyState(view: TextView, pressed: Boolean) {
+        view.background = keyBackground(pressed)
+        view.setTextColor(
+            if (pressed) Color.rgb(26, 18, 0) else Color.rgb(255, 215, 106)
+        )
     }
 
     override fun onServiceConnected() {
@@ -132,10 +178,9 @@ class InputAccessibilityService : AccessibilityService() {
                     text = key.label
                     textSize = 10f
                     gravity = Gravity.CENTER
-                    setTextColor(Color.WHITE)
                     setTypeface(typeface, Typeface.BOLD)
-                    background = keyBackground(false)
                 }
+                setKeyState(tv, false)
                 val lp = LinearLayout.LayoutParams((keyW * key.unit).toInt(), keyH)
                 lp.setMargins(m, m, m, m)
                 line.addView(tv, lp)
@@ -151,7 +196,7 @@ class InputAccessibilityService : AccessibilityService() {
             addView(keyboard)
             addView(
                 mouse,
-                LinearLayout.LayoutParams((40 * density).toInt(), (64 * density).toInt())
+                LinearLayout.LayoutParams((44 * density).toInt(), (70 * density).toInt())
                     .apply { marginStart = (6 * density).toInt() }
             )
         }
@@ -177,8 +222,8 @@ class InputAccessibilityService : AccessibilityService() {
         val view = keyViews[event.keyCode]
         if (view != null) {
             when (event.action) {
-                KeyEvent.ACTION_DOWN -> view.background = keyBackground(true)
-                KeyEvent.ACTION_UP -> view.background = keyBackground(false)
+                KeyEvent.ACTION_DOWN -> setKeyState(view, true)
+                KeyEvent.ACTION_UP -> setKeyState(view, false)
             }
         }
         // false = tombol tetap diteruskan ke aplikasi di bawahnya
